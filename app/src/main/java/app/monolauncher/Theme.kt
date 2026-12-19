@@ -5,6 +5,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.font.Font
@@ -14,17 +15,39 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** Roboto változtatható betűtípus: a vastagság minden telefonon pontosan úgy jelenik meg, ahogy kérjük. */
+private val FONT_RES = listOf(
+    R.font.roboto_var,
+    R.font.dmsans_var,
+    R.font.montserrat_var,
+    R.font.sourcesans_var,
+)
+val FONT_NAMES = listOf("Roboto", "DM Sans", "Montserrat", "Source Sans")
+
+/** Változtatható betűtípusok: a vastagság minden telefonon pontosan úgy jelenik meg, ahogy kérjük. */
 @OptIn(ExperimentalTextApi::class)
-fun clockFont(weight: Int): FontFamily = FontFamily(
+fun appFont(index: Int, weight: Int): FontFamily = FontFamily(
     Font(
-        resId = R.font.roboto_var,
+        resId = FONT_RES[index.coerceIn(0, FONT_RES.lastIndex)],
         weight = FontWeight(weight),
         variationSettings = FontVariation.Settings(FontVariation.weight(weight)),
     )
 )
 
-val UiFont500: FontFamily = clockFont(500)
+val UiFont500: FontFamily = appFont(0, 500)
+
+/** A listák betűtípusa (a beállításokban választható). */
+val LocalAppFont = compositionLocalOf<FontFamily> { UiFont500 }
+
+/** Választható kiemelőszínek. */
+val ACCENTS = listOf(
+    Color.White,
+    Color(0xFFF4A7C3),
+    Color(0xFFC3A6FF),
+    Color(0xFF9BE8C4),
+    Color(0xFFFFD28A),
+    Color(0xFFFF8A8A),
+    Color(0xFF8AC4FF),
+)
 
 object Ui {
     val bg = Color.Black

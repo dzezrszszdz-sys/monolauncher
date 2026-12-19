@@ -1,6 +1,13 @@
 package app.monolauncher
 
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.provider.Settings
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.mutableStateOf
 import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -55,6 +62,24 @@ fun SettingsSheet(vm: LauncherViewModel) {
         if (uri != null) vm.setWallpaper(uri)
     }
 
+    val multi = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
+        if (uris.isNotEmpty()) vm.setWallpapers(uris)
+    }
+    val sctx = LocalContext.current
+    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) vm.exportTo(uri) { ok -> Toast.makeText(sctx, if (ok) "Mentve" else "Hiba a mentésnél", Toast.LENGTH_SHORT).show() }
+    }
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.importFrom(uri) { ok -> Toast.makeText(sctx, if (ok) "Visszaállítva" else "Hibás fájl", Toast.LENGTH_SHORT).show() }
+    }
+    var notifOn by remember { mutableStateOf(false) }
+    var lockOn by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(Unit) {
+        notifOn = NotificationManagerCompat.getEnabledListenerPackages(sctx).contains(sctx.packageName)
+        lockOn = LockService.instance != null
+        onPauseOrDispose { }
+    }
+
     ModalBottomSheet(
         onDismissRequest = { vm.settingsOpen = false },
         containerColor = Ui.card,
@@ -106,11 +131,38 @@ fun SettingsSheet(vm: LauncherViewModel) {
             SettingSwitch("Dátum megjelenítése", vm.showDate, vm::updateShowDate)
             SettingSwitch("Akkumulátor százalék", vm.showBattery, vm::updateShowBattery)
             SettingSwitch("Egyszínű (fehér) ikonok", vm.monoIcons, vm::updateMonoIcons)
+            if (vm.monoIcons) SettingSwitch("Ikonok színezése", vm.tintIcons, vm::updateTintIcons)
+
+            Label("Betűtípus")
+            PillRow(FONT_NAMES.toList(), vm.fontIndex, vm::updateFont)
+
+            Label("Kiemelőszín")
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ACCENTS.forEachIndexed { i, c ->
+                    Box(
+                        Modifier.size(32.dp).clip(CircleShape).background(c)
+                            .border(2.dp, if (i == vm.accentIndex) Ui.fg else Color.Transparent, CircleShape)
+                            .clickable { vm.updateAccent(i) }
+                    )
+                }
+            }
+
+            Label("Alkalmazások")
+            PillRow(listOf("ABC", "Legutóbbi", "Gyakori"), vm.sortMode, vm::updateSortMode)
+            Spacer(Modifier.height(8.dp))
+            SettingSwitch("Fókusz mód", vm.focusMode, vm::updateFocusMode)
+            SettingLink("Kedvenc csoportok", "${vm.groups.size} db") { vm.settingsOpen = false; vm.groupsOpen = true }
 
             Spacer(Modifier.height(8.dp))
             Label("Háttér")
             SettingLink("Háttérkép", if (vm.wallpaperMode == 1) "Csere" else "Saját kép választása") {
                 picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }
+            SettingLink("Több háttérkép (forgatás)", "Kiválasztás") {
+                multi.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }
+            if (vm.wallpaperCount > 1) {
+                PillRow(listOf("Naponta", "Napszak szerint"), if (vm.wallpaperMode == 4) 1 else 0) { vm.setRotation(it == 1) }
             }
             if (vm.wallpaperMode != 0) {
                 SettingLink("Alapértelmezett háttér", "Visszaállítás") { vm.resetWallpaper() }
@@ -142,6 +194,28 @@ fun SettingsSheet(vm: LauncherViewModel) {
             Spacer(Modifier.height(4.dp))
             SettingLink("Balra húzás", appName(vm, vm.swipeLeftApp, "Kamera")) { dialog = 0 }
             SettingLink("Jobbra húzás", appName(vm, vm.swipeRightApp, "Telefon")) { dialog = 1 }
+
+            SettingSwitch("Dupla koppintás = képernyő zárolása", vm.doubleTapLock, vm::updateDoubleTapLock)
+            if (vm.doubleTapLock && !lockOn) {
+                SettingLink("Zároldal szolgáltatás", "Bekapcsolás") {
+                    sctx.safeStart(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
+            SettingSwitch("Értesítési pontok", vm.showDots, vm::updateShowDots)
+            if (vm.showDots && !notifOn) {
+                SettingLink("Értesítés-hozzáférés", "Bekapcsolás") {
+                    sctx.safeStart(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+                Text(
+                    "Ha az Android tiltja: Alkalmazásinfó → ⋮ → Korlátozott beállítások engedélyezése. " +
+                        "Csak az értesítések számát olvassa, a tartalmukat soha.",
+                    color = Ui.dim, fontSize = 12.sp, lineHeight = 18.sp,
+                )
+            }
+
+            Label("Biztonsági mentés")
+            SettingLink("Beállítások mentése", "Fájlba") { exporter.launch("monolauncher-backup.json") }
+            SettingLink("Visszaállítás fájlból", "Megnyitás") { importer.launch(arrayOf("*/*")) }
 
             val hiddenCount = vm.hidden.count { k -> vm.apps.any { it.key == k } }
             SettingLink("Elrejtett alkalmazások", hiddenCount.toString()) {

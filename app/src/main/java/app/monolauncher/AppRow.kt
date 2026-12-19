@@ -6,6 +6,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -15,9 +16,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -28,12 +31,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,16 +50,21 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun AppRow(
     app: AppInfo,
-    mono: Boolean,
+    vm: LauncherViewModel,
     d: Dims,
     onClick: (Rect?) -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val ctx = LocalContext.current.applicationContext
+    val mono = vm.monoIcons
     val icon by produceState<ImageBitmap?>(initialValue = null, app.key, mono) {
         value = IconLoader.load(ctx, app.key, mono)
     }
+    // Az egyszínű ikonok kiemelőszínnel is megjeleníthetők (szorzó színszűrő: a fehér a kiemelőszín lesz).
+    val tint = if (mono && vm.tintIcons) vm.accentColor else null
+    val hasDot = vm.showDots && (NotifState.counts[app.packageName] ?: 0) > 0
+    val font = LocalAppFont.current
 
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -98,7 +109,18 @@ fun AppRow(
                 Image(
                     bitmap = it,
                     contentDescription = null,
+                    colorFilter = tint?.let { c -> ColorFilter.tint(c, BlendMode.Modulate) },
                     modifier = Modifier.fillMaxSize().alpha(iconAlpha),
+                )
+            }
+            if (hasDot) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = 4.dp, y = (-3).dp)
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(vm.accentColor)
                 )
             }
         }
@@ -107,7 +129,7 @@ fun AppRow(
             text = app.label,
             color = Ui.fg,
             fontSize = 15.sp,
-            fontFamily = UiFont500,
+            fontFamily = font,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

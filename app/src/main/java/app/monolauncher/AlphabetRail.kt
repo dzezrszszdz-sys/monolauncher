@@ -40,6 +40,7 @@ fun AlphabetRail(
     letters: List<Char>,
     active: Char?,
     pitch: Dp,
+    accent: androidx.compose.ui.graphics.Color,
     onSelect: (Char) -> Unit,
     onRelease: () -> Unit,
     modifier: Modifier = Modifier,
@@ -91,7 +92,7 @@ fun AlphabetRail(
             ) {
                 Text(
                     text = railGlyph(ch),
-                    color = if (isActive) Ui.fg else Ui.fg.copy(alpha = 0.55f),
+                    color = if (isActive) accent else Ui.fg.copy(alpha = 0.55f),
                     fontSize = 11.sp,
                     fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
                 )

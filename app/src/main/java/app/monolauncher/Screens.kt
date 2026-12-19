@@ -21,8 +21,10 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,7 +46,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
@@ -66,12 +72,24 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 
-/** Gyökér: képernyőváltás, A–Z sáv, keresés, menük. */
+/** Gyökér: a kiválasztott betűtípus biztosítása az egész felületnek. */
 @Composable
 fun LauncherRoot(vm: LauncherViewModel) {
-    BackHandler(enabled = vm.searchOpen || vm.screen != Screen.HOME) {
-        if (vm.searchOpen) vm.searchOpen = false else vm.screen = Screen.HOME
+    val font = remember(vm.fontIndex) { appFont(vm.fontIndex, 500) }
+    CompositionLocalProvider(LocalAppFont provides font) { LauncherContent(vm) }
+}
+
+/** Képernyőváltás, A–Z sáv, keresés, menük. */
+@Composable
+fun LauncherContent(vm: LauncherViewModel) {
+    BackHandler(enabled = vm.searchOpen || vm.pending != null || vm.screen != Screen.HOME) {
+        when {
+            vm.pending != null -> vm.pending = null
+            vm.searchOpen -> vm.searchOpen = false
+            else -> vm.screen = Screen.HOME
+        }
     }
+    var groupsOpen by remember { mutableStateOf(false) }
 
     // Amíg egy app nyílik, a launcher finoman hátrébb húzódik és elhalványul (mélység-érzet).
     val launchScale by animateFloatAsState(
@@ -143,6 +161,7 @@ fun LauncherRoot(vm: LauncherViewModel) {
             letters = vm.letters,
             active = if (vm.screen == Screen.HOME) STAR else vm.activeLetter,
             pitch = pitch,
+            accent = vm.accentColor,
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(top = d.h * 0.645f - railH / 2, end = d.w * 0.07f - 18.dp),
@@ -170,7 +189,7 @@ fun LauncherRoot(vm: LauncherViewModel) {
         ) {
             Text(
                 text = railGlyph(vm.railTouch ?: STAR),
-                color = Ui.fg,
+                color = vm.accentColor,
                 fontSize = 110.sp,
                 fontWeight = FontWeight.Thin,
             )
@@ -193,6 +212,17 @@ fun LauncherRoot(vm: LauncherViewModel) {
         }
 
         vm.menuApp?.let { AppMenuDialog(vm, it) }
+        vm.renameApp?.let { a ->
+            TextInputDialog(
+                title = "Átnevezés",
+                initial = a.label,
+                hint = a.original,
+                onConfirm = { vm.setAlias(a.key, it); vm.renameApp = null },
+                onDismiss = { vm.renameApp = null },
+            )
+        }
+        if (groupsOpen || vm.groupsOpen) GroupsDialog(vm) { groupsOpen = false; vm.groupsOpen = false }
+        vm.pending?.let { DelayOverlay(vm, it) }
         if (vm.settingsOpen) SettingsSheet(vm)
         if (vm.perfOpen) PerformanceSheet(vm)
     }
@@ -208,16 +238,24 @@ fun HomeScreen(vm: LauncherViewModel, d: Dims) {
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     val listTop = d.h * 0.334f
-    val maxRows = ((d.h - listTop - navBottom - 8.dp) / d.rowH).toInt().coerceAtLeast(1)
+    val focusBar = if (vm.focusMode) 30.dp else 0.dp
+    val maxRows = ((d.h - listTop - navBottom - 8.dp - focusBar) / d.rowH).toInt().coerceAtLeast(1)
 
     Box(
         Modifier
             .fillMaxSize()
             .pointerInput(Unit) {
-                detectTapGestures(onLongPress = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    vm.settingsOpen = true
-                })
+                detectTapGestures(
+                    onDoubleTap = {
+                        if (vm.doubleTapLock && !LockService.lock()) {
+                            Toast.makeText(ctx, "Kapcsold be a zároldal szolgáltatást a Beállításokban", Toast.LENGTH_LONG).show()
+                        }
+                    },
+                    onLongPress = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        vm.settingsOpen = true
+                    },
+                )
             }
             .pointerInput(Unit) {
                 var dx = 0f
@@ -256,6 +294,25 @@ fun HomeScreen(vm: LauncherViewModel, d: Dims) {
             ClockView(vm)
         }
 
+        if (vm.groups.size > 1) {
+            GroupTabs(vm, Modifier.padding(top = listTop - 32.dp, start = d.iconStart))
+        }
+
+        if (vm.focusMode) {
+            Text(
+                text = "FÓKUSZ MÓD · KOPPINTS A KIKAPCSOLÁSHOZ",
+                color = vm.accentColor,
+                fontSize = 10.sp,
+                letterSpacing = 2.sp,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = navBottom + 6.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { vm.updateFocusMode(false) }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+        }
+
         Column(Modifier.fillMaxSize().padding(top = listTop)) {
             if (favs.isEmpty()) {
                 Text(
@@ -270,7 +327,7 @@ fun HomeScreen(vm: LauncherViewModel, d: Dims) {
             favs.take(maxRows).forEach { app ->
                 AppRow(
                     app = app,
-                    mono = vm.monoIcons,
+                    vm = vm,
                     d = d,
                     onClick = { from -> vm.open(ctx, view, app.key, from) },
                     onLongClick = {
@@ -289,7 +346,7 @@ fun AllAppsScreen(vm: LauncherViewModel, d: Dims) {
     val ctx = LocalContext.current
     val view = LocalView.current
     val haptic = LocalHapticFeedback.current
-    val apps = vm.visibleApps
+    val apps = vm.listApps
     val listState = rememberLazyListState()
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -313,14 +370,34 @@ fun AllAppsScreen(vm: LauncherViewModel, d: Dims) {
             Modifier
                 .padding(top = statusTop + 14.dp, start = d.iconStart, end = d.w * 0.14f)
                 .fillMaxWidth()
-                .height(44.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .border(1.dp, Ui.line, RoundedCornerShape(22.dp))
-                .clickable { vm.searchOpen = true }
-                .padding(horizontal = 18.dp),
+                .height(44.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("Keresés", color = Ui.dim, fontSize = 14.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Light)
+            Row(
+                Modifier
+                    .weight(1f)
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .border(1.dp, Ui.line, RoundedCornerShape(22.dp))
+                    .clickable { vm.searchOpen = true }
+                    .padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Keresés", color = Ui.dim, fontSize = 14.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Light)
+            }
+            val fm = vm.focusMode
+            Box(
+                Modifier
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .border(1.dp, if (fm) vm.accentColor else Ui.line, RoundedCornerShape(22.dp))
+                    .clickable { vm.updateFocusMode(!fm) }
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("Fókusz", color = if (fm) vm.accentColor else Ui.dim, fontSize = 13.sp)
+            }
         }
         Spacer(Modifier.height(6.dp))
         LazyColumn(
@@ -331,7 +408,7 @@ fun AllAppsScreen(vm: LauncherViewModel, d: Dims) {
             items(apps, key = { it.key }) { app ->
                 AppRow(
                     app = app,
-                    mono = vm.monoIcons,
+                    vm = vm,
                     d = d,
                     onClick = { from -> vm.open(ctx, view, app.key, from) },
                     onLongClick = {
@@ -340,6 +417,31 @@ fun AllAppsScreen(vm: LauncherViewModel, d: Dims) {
                     },
                 )
             }
+        }
+    }
+}
+
+/** Kedvenc csoportok fülei (koppintás = váltás, hosszú nyomás = csoportok kezelése). */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+fun GroupTabs(vm: LauncherViewModel, modifier: Modifier = Modifier) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+        vm.groups.forEachIndexed { i, g ->
+            val sel = i == vm.currentGroup
+            Text(
+                text = g.name.uppercase(),
+                color = if (sel) vm.accentColor else Ui.dim,
+                fontSize = 11.sp,
+                letterSpacing = 2.sp,
+                fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .combinedClickable(
+                        onClick = { vm.selectGroup(i) },
+                        onLongClick = { vm.groupsOpen = true },
+                    )
+                    .padding(vertical = 6.dp),
+            )
         }
     }
 }

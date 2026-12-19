@@ -110,15 +110,15 @@ fun ClockView(vm: LauncherViewModel) {
     val batteryText = if (battery >= 0) "$battery%" else ""
 
     val info = TextStyle(
-        color = Ui.fg,
+        color = vm.accentColor,
         fontSize = 13.sp,
         letterSpacing = 3.sp,
         fontWeight = FontWeight.Normal,
     )
     val size = vm.clockSize.sp
     val weight = FontWeight(vm.clockWeight)
-    val font = remember(vm.clockWeight) { clockFont(vm.clockWeight) }
-    val boldFont = remember { clockFont(700) }
+    val font = remember(vm.clockWeight, vm.fontIndex) { appFont(vm.fontIndex, vm.clockWeight) }
+    val boldFont = remember(vm.fontIndex) { appFont(vm.fontIndex, 700) }
 
     @Composable
     fun InfoRow() {

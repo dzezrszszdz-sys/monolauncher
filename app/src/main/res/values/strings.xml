@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Mono Launcher</string>
+    <string name="lock_service_label">Mono Launcher – képernyő zárolása</string>
+    <string name="lock_service_description">Csak arra használja, hogy dupla koppintásra zárolja a képernyőt. Nem olvassa a képernyő tartalmát, és nem figyeli, mit csinálsz.</string>
 </resources>
